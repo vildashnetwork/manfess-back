@@ -736,20 +736,14 @@ router.post("/students/:id/pay-fees", async (req, res) => {
             if (registrationRequired && registrationPaid < registrationFeeAmount) {
                 return res.status(400).json({ success: false, message: "Pay the required registration fee before tuition installments" });
             }
-            if (installmentsPaid >= installmentCount) {
-                return res.status(400).json({ success: false, message: "All tuition installments are already paid" });
+            const remainingTuition = Math.max(0, tuitionFee - tuitionPaid);
+            if (remainingTuition <= 0) {
+                return res.status(400).json({ success: false, message: "Tuition is already fully paid" });
+            }
+            if (paymentAmount > remainingTuition) {
+                return res.status(400).json({ success: false, message: `Tuition payment exceeds the remaining ${remainingTuition.toLocaleString()} XAF` });
             }
             installment = installmentsPaid + 1;
-            if (installmentNumber && Number(installmentNumber) !== installment) {
-                return res.status(400).json({ success: false, message: `The next tuition payment is installment ${installment}` });
-            }
-            const remainingTuition = Math.max(0, tuitionFee - tuitionPaid);
-            const expectedAmount = installment === installmentCount
-                ? remainingTuition
-                : Math.min(remainingTuition, Math.round((tuitionFee / installmentCount) * 100) / 100);
-            if (Math.abs(paymentAmount - expectedAmount) > 0.01) {
-                return res.status(400).json({ success: false, message: `Installment ${installment} must be ${expectedAmount.toLocaleString()} XAF` });
-            }
             tuitionPaid += paymentAmount;
             installmentsPaid += 1;
         }
@@ -925,16 +919,26 @@ router.put("/students/:id", async (req, res) => {
             if (schoolClass.className !== "Graduated" && Number(schoolClass.tuitionFee) <= 0) {
                 return res.status(400).json({ success: false, message: "Configure tuition for this class before assigning students" });
             }
-            const tuitionPaid = existingStudent.tuitionFeePaid == null
-                ? Number(existingStudent.feesPaid) || 0
-                : Number(existingStudent.tuitionFeePaid) || 0;
+            // Prefer the paid amounts sent by the client (the Students edit form
+            // lets the user type the total paid). Fall back to the stored row
+            // only when the client did not send them, so an unrelated edit never
+            // wipes a payment and an edited payment always persists.
+            const tuitionPaid = payload.tuitionFeePaid != null
+                ? Math.max(0, Number(payload.tuitionFeePaid) || 0)
+                : (existingStudent.tuitionFeePaid == null
+                    ? Number(existingStudent.feesPaid) || 0
+                    : Number(existingStudent.tuitionFeePaid) || 0);
             const registrationFeeRequired = Boolean(schoolClass.registrationFeeRequired);
             const registrationFeeAmount = registrationFeeRequired ? Number(schoolClass.registrationFeeAmount) || 0 : 0;
-            const registrationPaid = Number(existingStudent.registrationFeePaid) || 0;
+            const registrationPaid = payload.registrationFeePaid != null
+                ? Math.max(0, Number(payload.registrationFeePaid) || 0)
+                : Number(existingStudent.registrationFeePaid) || 0;
             payload.tuitionFee = Number(schoolClass.tuitionFee) || 0;
             payload.tuitionInstallments = Number(schoolClass.tuitionInstallments) || 1;
             payload.tuitionFeePaid = tuitionPaid;
-            payload.tuitionInstallmentsPaid = Number(existingStudent.tuitionInstallmentsPaid) || 0;
+            payload.tuitionInstallmentsPaid = payload.tuitionInstallmentsPaid != null
+                ? Number(payload.tuitionInstallmentsPaid) || 0
+                : Number(existingStudent.tuitionInstallmentsPaid) || 0;
             payload.firstInstallment = Number(payload.firstInstallment) || 0;
             payload.secondInstallment = Number(payload.secondInstallment) || 0;
             payload.thirdInstallment = Number(payload.thirdInstallment) || 0;

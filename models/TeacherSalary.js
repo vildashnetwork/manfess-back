@@ -147,10 +147,10 @@ TeacherSalarySchema.index({ teacherId: 1, year: 1 });
 TeacherSalarySchema.index({ status: 1 });
 TeacherSalarySchema.index({ section: 1, academicYear: 1, term: 1 });
 
-// Pre-save hook to calculate net salary
-TeacherSalarySchema.pre('save', function (next) {
+// Pre-save hook to calculate net salary (async style — no next callback,
+// matching the convention used in Students.js / SchoolClass.js / Timetable.js)
+TeacherSalarySchema.pre('save', function () {
   this.netSalary = this.grossSalary - this.deductions.total;
-  next();
 });
 
 // Record deletions for the offline/online sync

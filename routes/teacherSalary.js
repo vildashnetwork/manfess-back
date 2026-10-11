@@ -5,6 +5,22 @@ import TeacherAttendance from '../models/TeacherAttendance.js';
 import Timetable from '../models/Timetable.js';
 import User from '../models/User.js';
 import SchoolSettings from '../models/SchoolSettings.js';
+import { normalizeSchoolSection } from '../utils/schoolSection.js';
+
+// Inclusive section filter: matches the requested section PLUS legacy documents
+// created before `section` existed (missing / null / empty). The offline school
+// data is entirely section-less, so strict equality would find nothing.
+const buildInclusiveSection = (value) => {
+  const section = normalizeSchoolSection(value, 'englophone');
+  return {
+    $or: [
+      { section },
+      { section: { $exists: false } },
+      { section: null },
+      { section: '' }
+    ]
+  };
+};
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -38,19 +54,20 @@ const calculateSalary = async (teacherId, month, year, term = 'first', section =
   // Get attendance for the month
   const startDate = new Date(calendarYear, monthNum - 1, 1);
   const endDate = new Date(calendarYear, monthNum, 0, 23, 59, 59, 999);
+  const sectionFilter = buildInclusiveSection(section);
 
   const attendance = await TeacherAttendance.find({
     teacherId,
-    section,
+    ...sectionFilter,
     date: { $gte: startDate, $lte: endDate }
   });
 
   const [teacher, schoolSettings, timetable] = await Promise.all([
-    User.findOne({ _id: teacherId, section }),
-    SchoolSettings.findOne({ academicYear, section }),
+    User.findOne({ _id: teacherId, ...sectionFilter }),
+    SchoolSettings.findOne({ academicYear, ...sectionFilter }),
     Timetable.find({
       teacherId,
-      section,
+      ...sectionFilter,
       academicYear,
       isActive: true
     }).populate('classId', 'className department cycle ratePerPeriod')
@@ -354,8 +371,12 @@ router.post('/salary/generate', async (req, res) => {
       });
     }
 
-    // Get all active teachers
-    const teachers = await User.find({ role: 'teacher', isActive: true, section });
+    // Get all active teachers (inclusive filters so legacy section-less / no-isActive users are included)
+    const teachers = await User.find({
+      role: 'teacher',
+      $or: [{ isActive: true }, { isActive: { $exists: false } }, { isActive: null }],
+      ...buildInclusiveSection(section)
+    });
 
     const created = [];
     const errors = [];
