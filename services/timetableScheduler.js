@@ -190,25 +190,31 @@ export function generateTimetableSchedule(input) {
         }
       };
 
-      // (1) Teachers explicitly assigned to the subject in Subjects & Periods
-      //     AND mapped to this class. A teacher only teaches classes they're
-      //     assigned to — explicit subject assignment does NOT authorize them
-      //     for classes outside their class mapping.
-      (subj.teacherIds || []).forEach((tid) => {
-        const t = teacherMap.get(String(tid));
-        if (t && t.classIds.includes(classId)) push(t);
-      });
+      const classAssignments = Array.isArray(subj.classTeacherAssignments)
+        ? subj.classTeacherAssignments
+        : [];
+      const classAssignment = classAssignments.find(
+        (assignment) => String(assignment.classId) === classId
+      );
 
-      // (2) Teachers qualified for the subject AND mapped to this class.
-      teacherList.forEach((t) => {
-        if (t.subjectIds.includes(String(subj._id)) && t.classIds.includes(classId)) push(t);
-      });
+      if (classAssignments.length > 0) {
+        // New assignments are explicit per class and take precedence over
+        // the legacy subject/teacher and teacher/class lists.
+        (classAssignment?.teacherIds || []).forEach((tid) => {
+          push(teacherMap.get(String(tid)));
+        });
+      } else {
+        // Keep existing subjects working until their class-level assignments
+        // are configured.
+        (subj.teacherIds || []).forEach((tid) => {
+          const t = teacherMap.get(String(tid));
+          if (t && t.classIds.includes(classId)) push(t);
+        });
 
-      // Do not infer a teacher-to-class assignment. The class list on a
-      // teacher record is an explicit scheduling constraint (especially for
-      // visiting teachers with limited days). Giving every subject-qualified
-      // teacher every class here made the generator produce lessons that were
-      // not in the school's teacher allocation sheet.
+        teacherList.forEach((t) => {
+          if (t.subjectIds.includes(String(subj._id)) && t.classIds.includes(classId)) push(t);
+        });
+      }
 
       assignments.push({
         classId,
@@ -1073,4 +1079,3 @@ export function generateTimetableSchedule(input) {
     },
   };
 }
-

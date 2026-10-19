@@ -1,6 +1,17 @@
 import mongoose from "mongoose"
 import { syncTombstonePlugin } from "../db/syncPlugin.js";
 
+const ClassTeacherAssignmentSchema = new mongoose.Schema({
+    classId: {
+        type: String,
+        required: true
+    },
+    teacherIds: {
+        type: [String],
+        default: []
+    }
+}, { _id: false });
+
 const SubjectSchema = new mongoose.Schema({
     name: {
         type: String,
@@ -32,6 +43,10 @@ const SubjectSchema = new mongoose.Schema({
     teacherIds: {
         type: [String],
         default: []
+    },
+    classTeacherAssignments: {
+        type: [ClassTeacherAssignmentSchema],
+        default: undefined
     },
     periodsPerWeek: {
         type: Number,
