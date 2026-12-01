@@ -546,7 +546,11 @@ router.post("/marks/bulk", async (req, res) => {
         marksData.forEach((mark, index) => {
             // Check for required fields
             const requiredFields = ['studentId', 'subjectId', 'classId', 'sequence', 'academicyear', 'score', 'recordedBy'];
-            const missingFields = requiredFields.filter(field => !mark[field]);
+            const missingFields = requiredFields.filter((field) =>
+                field === "score"
+                    ? mark.score === undefined || mark.score === null || mark.score === ""
+                    : !mark[field]
+            );
 
             if (missingFields.length > 0) {
                 validationErrors.push({
