@@ -657,7 +657,8 @@ router.post("/marks/batch-save", async (req, res) => {
             const id = String(update?.id || "");
             const score = Number(update?.score);
             const recordedBy = String(update?.recordedBy || "").trim();
-            if (!mongoose.Types.ObjectId.isValid(id) || update?.score === "" || update?.score == null ||
+            if (!mongoose.Types.ObjectId.isValid(id) || update?.score === "" ||
+                update?.score === null || update?.score === undefined ||
                 !Number.isFinite(score) || score < 0 || score > 20 || !recordedBy) {
                 errors.push({ type: "update", index, message: "Each update needs a valid mark ID, score from 0 to 20, and recordedBy value" });
             }
@@ -681,7 +682,8 @@ router.post("/marks/batch-save", async (req, res) => {
             };
             const missingFields = ["studentId", "subjectId", "classId", "sequence", "academicyear", "recordedBy"]
                 .filter((field) => !String(normalized[field] || "").trim());
-            if (missingFields.length || mark?.score === "" || mark?.score == null ||
+            if (missingFields.length || mark?.score === "" ||
+                mark?.score === null || mark?.score === undefined ||
                 !Number.isFinite(score) || score < 0 || score > 20 ||
                 !["1st seq", "2nd seq", "3rd seq", "4th seq", "5th seq", "6th seq"].includes(normalized.sequence)) {
                 errors.push({
