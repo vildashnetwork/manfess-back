@@ -635,6 +635,162 @@ router.post("/marks/bulk", async (req, res) => {
     }
 });
 
+router.post("/marks/batch-save", async (req, res) => {
+    try {
+        if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) {
+            return res.status(400).json({
+                success: false,
+                message: "Expected an object containing mark updates, creates, and deletes"
+            });
+        }
+        const { updates = [], creates = [], deletes = [] } = req.body || {};
+        if (![updates, creates, deletes].every(Array.isArray)) {
+            return res.status(400).json({
+                success: false,
+                message: "updates, creates, and deletes must be arrays"
+            });
+        }
+
+        const activeSection = normalizeSchoolSection(req.get("x-school-section") || "englophone", "englophone");
+        const errors = [];
+        const normalizedUpdates = updates.map((update, index) => {
+            const id = String(update?.id || "");
+            const score = Number(update?.score);
+            const recordedBy = String(update?.recordedBy || "").trim();
+            if (!mongoose.Types.ObjectId.isValid(id) || update?.score === "" || update?.score == null ||
+                !Number.isFinite(score) || score < 0 || score > 20 || !recordedBy) {
+                errors.push({ type: "update", index, message: "Each update needs a valid mark ID, score from 0 to 20, and recordedBy value" });
+            }
+            return { id, score, recordedBy };
+        });
+
+        const deleteIds = deletes.map((id, index) => {
+            const normalizedId = String(id || "");
+            if (!mongoose.Types.ObjectId.isValid(normalizedId)) {
+                errors.push({ type: "delete", index, message: "Each delete needs a valid mark ID" });
+            }
+            return normalizedId;
+        });
+
+        const normalizedCreates = creates.map((mark, index) => {
+            const score = Number(mark?.score);
+            const normalized = {
+                ...mark,
+                score,
+                section: activeSection,
+            };
+            const missingFields = ["studentId", "subjectId", "classId", "sequence", "academicyear", "recordedBy"]
+                .filter((field) => !String(normalized[field] || "").trim());
+            if (missingFields.length || mark?.score === "" || mark?.score == null ||
+                !Number.isFinite(score) || score < 0 || score > 20 ||
+                !["1st seq", "2nd seq", "3rd seq", "4th seq", "5th seq", "6th seq"].includes(normalized.sequence)) {
+                errors.push({
+                    type: "create",
+                    index,
+                    message: missingFields.length
+                        ? `Missing required fields: ${missingFields.join(", ")}`
+                        : "Sequence or score is invalid"
+                });
+            }
+            return normalized;
+        });
+
+        const allIds = [...normalizedUpdates.map((update) => update.id), ...deleteIds];
+        if (new Set(allIds).size !== allIds.length) {
+            errors.push({ message: "A mark ID cannot appear more than once in updates and deletes" });
+        }
+        if (errors.length) {
+            return res.status(400).json({ success: false, message: "Invalid mark batch", errors });
+        }
+
+        if (allIds.length) {
+            const existingIds = await Mark.find({ _id: { $in: allIds } }).select("_id").lean();
+            const existingIdSet = new Set(existingIds.map((mark) => String(mark._id)));
+            const missingIds = allIds.filter((id) => !existingIdSet.has(id));
+            if (missingIds.length) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Some marks to update or delete no longer exist",
+                    missingIds
+                });
+            }
+        }
+
+        if (normalizedCreates.length) {
+            const seen = new Set();
+            const duplicateCreates = [];
+            const createFilters = normalizedCreates.map((mark, index) => {
+                const key = JSON.stringify([
+                    mark.studentId,
+                    mark.subjectId,
+                    mark.sequence,
+                    mark.academicyear,
+                    activeSection
+                ]);
+                if (seen.has(key)) duplicateCreates.push(index);
+                seen.add(key);
+                return {
+                    studentId: mark.studentId,
+                    subjectId: mark.subjectId,
+                    sequence: mark.sequence,
+                    academicyear: mark.academicyear,
+                };
+            });
+            const existingCreates = await Mark.find({
+                $and: [
+                    { $or: createFilters },
+                    buildInclusiveSectionFilter(req, "section")
+                ]
+            }).select("studentId subjectId sequence academicyear").lean();
+            if (duplicateCreates.length || existingCreates.length) {
+                return res.status(409).json({
+                    success: false,
+                    message: "Some marks already exist or are duplicated in this batch",
+                    duplicateIndexes: duplicateCreates
+                });
+            }
+        }
+
+        const operations = await Promise.allSettled([
+            normalizedUpdates.length
+                ? Mark.bulkWrite(normalizedUpdates.map((update) => ({
+                    updateOne: {
+                        filter: { _id: update.id },
+                        update: { $set: { score: update.score, recordedBy: update.recordedBy } }
+                    }
+                })))
+                : Promise.resolve(null),
+            normalizedCreates.length
+                ? Mark.insertMany(normalizedCreates)
+                : Promise.resolve([]),
+            deleteIds.length
+                ? Mark.deleteMany({ _id: { $in: deleteIds } })
+                : Promise.resolve(null)
+        ]);
+        const failedOperation = operations.find((operation) => operation.status === "rejected");
+        if (failedOperation?.status === "rejected") throw failedOperation.reason;
+
+        const createdMarks = operations[1].status === "fulfilled" ? operations[1].value : [];
+        const updateResult = operations[0].status === "fulfilled" ? operations[0].value : null;
+        const deleteResult = operations[2].status === "fulfilled" ? operations[2].value : null;
+        res.status(200).json({
+            success: true,
+            message: "Marks saved successfully",
+            data: {
+                updated: updateResult?.modifiedCount || 0,
+                created: createdMarks,
+                deleted: deleteResult?.deletedCount || 0
+            }
+        });
+    } catch (error) {
+        res.status(500).json({
+            success: false,
+            message: "Error saving mark batch",
+            error: error.message
+        });
+    }
+});
+
 // ==================== PUT ROUTES ====================
 
 // PUT - Update an entire mark
