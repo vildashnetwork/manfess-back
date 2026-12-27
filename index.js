@@ -24,6 +24,7 @@ import financeRoutes from "./routes/finance.js";
 import galleryRoutes from "./routes/gallery.js";
 import googleAuthRoutes, { googleAuthCallbackRouter } from "./routes/googleAuth.js";
 import emailRoutes from "./routes/email.js";
+import appAccessRoutes, { enforceAppAccess } from "./routes/appAccess.js";
 import { startExpenseDigestScheduler } from "./services/expenseDigestScheduler.js";
 
 // ==================== INITIALIZATION ====================
@@ -200,6 +201,9 @@ app.get("/", (req, res) => {
 // ==================== SYNC ENDPOINTS ====================
 // Automatic sync runs via db/dbManager.js; these endpoints expose its status
 // and allow a manual sync.
+app.use("/api", enforceAppAccess);
+app.use("/api", appAccessRoutes);
+
 app.get("/api/sync/status", (req, res) => {
     res.json({ success: true, sync: dbManager.getStatus() });
 });
