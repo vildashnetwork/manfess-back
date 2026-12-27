@@ -20,6 +20,7 @@ import studentAttendanceRoutes from './routes/studentAttendance.js';
 import teacherAttendanceRoutes from './routes/teacherAttendance.js';
 import teacherSalaryRoutes from './routes/teacherSalary.js';
 import schoolSettings from "./routes/schoolSettings.js";
+import financeRoutes from "./routes/finance.js";
 
 // ==================== INITIALIZATION ====================
 const app = express();
@@ -79,22 +80,39 @@ app.use(helmet({
 app.use(morgan(":method :url :status :response-time ms - :res[content-length]"));
 
 // CORS middleware
-const allowedOrigins = [
+const configuredFrontendOrigins = (process.env.FRONTEND_URL || "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean)
+    .map((value) => {
+        try {
+            return new URL(value).origin;
+        } catch {
+            throw new Error(`Invalid FRONTEND_URL origin: ${value}`);
+        }
+    });
+
+const allowedOrigins = new Set([
     "http://localhost:5173",
+    "http://127.0.0.1:5173",
     "https://demoschool.vildashnetwork.com",
     "http://localhost:3000",
-    process.env.FRONTEND_URL
-].filter(Boolean);
+    "http://127.0.0.1:3000",
+    ...configuredFrontendOrigins
+]);
 
 app.use(cors({
     origin: function (origin, callback) {
         // Allow requests with no origin (like mobile apps or curl requests)
         if (!origin) return callback(null, true);
 
-        if (allowedOrigins.indexOf(origin) !== -1 || NODE_ENV === 'development') {
+        if (allowedOrigins.has(origin) || NODE_ENV === 'development') {
             callback(null, true);
         } else {
-            callback(new Error('Not allowed by CORS'));
+            console.warn(`Blocked browser origin by CORS: ${origin}`);
+            const error = new Error(`Not allowed by CORS: ${origin}`);
+            error.statusCode = 403;
+            callback(error);
         }
     },
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
@@ -224,6 +242,7 @@ app.use("/api", timetableRoutes);
 app.use("/api", studentAttendanceRoutes);
 app.use("/api", teacherAttendanceRoutes);
 app.use("/api", teacherSalaryRoutes);
+app.use("/api", financeRoutes);
 // 404 handler for undefined routes
 app.use((req, res) => {
     res.status(404).json({
