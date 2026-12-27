@@ -8,11 +8,18 @@ const router = express.Router();
 
 async function getSettings() {
   const now = new Date();
-  return AppAccessSettings.findOneAndUpdate(
-    { _id: ACCESS_SETTINGS_ID },
-    { $setOnInsert: { cycleStartedAt: now, manuallyBlocked: false } },
-    { new: true, upsert: true, setDefaultsOnInsert: true },
-  );
+  try {
+    return await AppAccessSettings.findOneAndUpdate(
+      { _id: ACCESS_SETTINGS_ID },
+      { $setOnInsert: { cycleStartedAt: now, manuallyBlocked: false } },
+      { new: true, upsert: true, setDefaultsOnInsert: true },
+    );
+  } catch (error) {
+    if (error?.code !== 11000) throw error;
+    const settings = await AppAccessSettings.findById(ACCESS_SETTINGS_ID);
+    if (!settings) throw error;
+    return settings;
+  }
 }
 
 export function accessStatus(settings, now = new Date()) {
