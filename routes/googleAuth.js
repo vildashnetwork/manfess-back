@@ -18,8 +18,28 @@ const STATE_LIFETIME_MS = 10 * 60 * 1000;
 const hashState = (state) => createHash("sha256").update(state).digest("hex");
 const googleRedirectUri = () => process.env.GOOGLE_REDIRECT_URI || DEFAULT_GOOGLE_REDIRECT_URI;
 
-function finishMobileFlow(res, status, reason) {
-    const callback = new URL(APP_CALLBACK_URL);
+function normalizeAppReturnUrl(value) {
+    if (value === APP_CALLBACK_URL) return APP_CALLBACK_URL;
+    if (typeof value !== "string") return null;
+
+    try {
+        const callback = new URL(value);
+        const isExpoScheme = callback.protocol === "exp:" || callback.protocol === "exps:";
+        const isExpoPath = callback.pathname === "/--/google-email-linked"
+            || callback.pathname === "/google-email-linked";
+        if (!isExpoScheme || !callback.hostname || callback.username || callback.password || !isExpoPath) {
+            return null;
+        }
+        callback.search = "";
+        callback.hash = "";
+        return callback.toString();
+    } catch {
+        return null;
+    }
+}
+
+function finishMobileFlow(res, status, reason, returnUrl = APP_CALLBACK_URL) {
+    const callback = new URL(returnUrl);
     callback.searchParams.set("status", status);
     if (reason) callback.searchParams.set("reason", reason);
     return res.redirect(302, callback.toString());
@@ -88,6 +108,13 @@ apiRouter.get("/auth/me", requireSignedInUser, (req, res) => {
 
 apiRouter.post("/auth/google/link/start", requireSignedInUser, async (req, res) => {
     const user = req.signedInUser;
+    const requestedReturnUrl = req.body?.returnUrl;
+    const returnUrl = requestedReturnUrl === undefined
+        ? APP_CALLBACK_URL
+        : normalizeAppReturnUrl(requestedReturnUrl);
+    if (!returnUrl) {
+        return res.status(400).json({ success: false, message: "The mobile app callback URL is invalid." });
+    }
     if (!STAFF_ROLES.has(user.role)) {
         return res.status(403).json({ success: false, message: "Google email linking is for MANFESS staff accounts." });
     }
@@ -107,6 +134,7 @@ apiRouter.post("/auth/google/link/start", requireSignedInUser, async (req, res) 
         await GoogleLinkState.create({
             stateHash: hashState(state),
             userId: user._id,
+            returnUrl,
             expiresAt
         });
 
@@ -141,25 +169,25 @@ callbackRouter.get("/callback", async (req, res) => {
 
     let linkState;
     try {
-        linkState = await GoogleLinkState.findOneAndDelete({
-            stateHash: hashState(state),
-            expiresAt: { $gt: new Date() }
-        });
+        linkState = await GoogleLinkState.findOneAndDelete({ stateHash: hashState(state) });
     } catch (error) {
         console.error("Could not validate Google account linking state:", error);
         return finishMobileFlow(res, "error", "server_error");
     }
     if (!linkState) return finishMobileFlow(res, "error", "invalid_or_expired_state");
+    const returnUrl = normalizeAppReturnUrl(linkState.returnUrl) || APP_CALLBACK_URL;
+    const finish = (status, reason) => finishMobileFlow(res, status, reason, returnUrl);
+    if (linkState.expiresAt <= new Date()) return finish("error", "invalid_or_expired_state");
 
     if (typeof req.query.error === "string") {
-        return finishMobileFlow(res, "cancelled", "google_sign_in_cancelled");
+        return finish("cancelled", "google_sign_in_cancelled");
     }
 
     const code = typeof req.query.code === "string" ? req.query.code : "";
-    if (!code) return finishMobileFlow(res, "error", "missing_authorization_code");
+    if (!code) return finish("error", "missing_authorization_code");
 
     if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
-        return finishMobileFlow(res, "error", "server_not_configured");
+        return finish("error", "server_not_configured");
     }
 
     try {
@@ -177,12 +205,12 @@ callbackRouter.get("/callback", async (req, res) => {
         });
         if (!tokenResponse.ok) {
             console.error("Google OAuth code exchange failed with HTTP", tokenResponse.status);
-            return finishMobileFlow(res, "error", "google_code_exchange_failed");
+            return finish("error", "google_code_exchange_failed");
         }
 
         const tokenData = await tokenResponse.json();
         if (typeof tokenData.access_token !== "string") {
-            return finishMobileFlow(res, "error", "google_access_token_missing");
+            return finish("error", "google_access_token_missing");
         }
 
         const profileResponse = await fetch(GOOGLE_USER_INFO_URL, {
@@ -191,21 +219,21 @@ callbackRouter.get("/callback", async (req, res) => {
         });
         if (!profileResponse.ok) {
             console.error("Google account profile request failed with HTTP", profileResponse.status);
-            return finishMobileFlow(res, "error", "google_profile_failed");
+            return finish("error", "google_profile_failed");
         }
 
         const profile = await profileResponse.json();
         const email = typeof profile.email === "string" ? profile.email.trim().toLowerCase() : "";
         if (profile.email_verified !== true || !email || typeof profile.sub !== "string") {
-            return finishMobileFlow(res, "error", "google_email_not_verified");
+            return finish("error", "google_email_not_verified");
         }
 
         const user = await User.findById(linkState.userId).select("+email +googleSub");
         if (!user || user.isActive === false || !STAFF_ROLES.has(user.role)) {
-            return finishMobileFlow(res, "error", "manfess_account_unavailable");
+            return finish("error", "manfess_account_unavailable");
         }
         if (user.email && user.email.toLowerCase() !== email) {
-            return finishMobileFlow(res, "error", "manfess_account_already_has_email");
+            return finish("error", "manfess_account_already_has_email");
         }
 
         const otherUser = await User.findOne({
@@ -213,19 +241,19 @@ callbackRouter.get("/callback", async (req, res) => {
             $or: [{ email }, { googleSub: profile.sub }]
         }).select("_id");
         if (otherUser) {
-            return finishMobileFlow(res, "error", "google_email_already_linked");
+            return finish("error", "google_email_already_linked");
         }
 
         user.email = email;
         user.googleSub = profile.sub;
         await user.save();
-        return finishMobileFlow(res, "success");
+        return finish("success");
     } catch (error) {
         if (error?.name === "MongoServerError" && error.code === 11000) {
-            return finishMobileFlow(res, "error", "google_email_already_linked");
+            return finish("error", "google_email_already_linked");
         }
         console.error("Google email linking failed:", error);
-        return finishMobileFlow(res, "error", "google_link_failed");
+        return finish("error", "google_link_failed");
     }
 });
 

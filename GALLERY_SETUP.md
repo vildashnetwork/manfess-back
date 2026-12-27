@@ -42,9 +42,9 @@ source control. The `auth.manfess.vildashnetwork.com` callback must route
 `/auth/callback` to this backend. The Google OAuth client must authorize that
 exact redirect URI. Its JavaScript origin is not used by the native mobile flow.
 
-The app opens Google in a browser, then returns through the `manfess://`
-mobile deep link. Rebuild/install the native app after deployment so Android
-and iOS register that scheme. Only verified Google email addresses are stored,
+The app opens Google in a browser and sends its current callback URL with the
+link request. This supports Expo Go's development URL as well as the `manfess://`
+scheme in installed builds. Only verified Google email addresses are stored,
 and an address already linked to another MANFESS user is rejected.
 
 The app currently identifies MANFESS users by username only. Google confirms

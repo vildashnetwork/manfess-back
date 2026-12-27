@@ -11,6 +11,10 @@ const googleLinkStateSchema = new mongoose.Schema({
         ref: "User",
         required: true
     },
+    returnUrl: {
+        type: String,
+        trim: true
+    },
     expiresAt: {
         type: Date,
         required: true
