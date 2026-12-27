@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { accessStatus } from "../routes/appAccess.js";
+import { accessStatus, isAppAccessExempt } from "../routes/appAccess.js";
 
 const cycleStartedAt = new Date("2026-01-01T12:00:00.000Z");
 const baseSettings = {
@@ -37,4 +37,9 @@ test("manual blocking takes effect before the payment deadline", () => {
 
   assert.equal(status.blocked, true);
   assert.equal(status.blockedReason, "manual");
+});
+
+test("keeps the limited login slideshow available without opening the full gallery", () => {
+  assert.equal(isAppAccessExempt("/login-gallery", "GET"), true);
+  assert.equal(isAppAccessExempt("/gallery", "GET"), false);
 });

@@ -39,6 +39,15 @@ export function accessStatus(settings, now = new Date()) {
   };
 }
 
+export function isAppAccessExempt(path, method) {
+  return (
+    path === "/access-status" ||
+    path === "/access-control" ||
+    path === "/login-gallery" ||
+    (method === "POST" && path === "/login")
+  );
+}
+
 async function sendAccessStatus(res) {
   const settings = await getSettings();
   return res.json({ success: true, data: accessStatus(settings) });
@@ -123,13 +132,7 @@ router.patch("/access-control", requireSignedInUser, async (req, res) => {
 });
 
 export async function enforceAppAccess(req, res, next) {
-  if (
-    req.path === "/access-status" ||
-    req.path === "/access-control" ||
-    (req.method === "POST" && req.path === "/login")
-  ) {
-    return next();
-  }
+  if (isAppAccessExempt(req.path, req.method)) return next();
 
   try {
     const settings = await getSettings();

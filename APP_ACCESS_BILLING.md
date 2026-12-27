@@ -21,3 +21,7 @@ after receiving payment.
 The backend exposes `GET /api/access-status` for app status and protects
 `PATCH /api/access-control` with administrator authentication. Access settings
 are stored in the `AppAccessSettings` MongoDB collection.
+
+The sign-in screen uses the read-only `GET /api/login-gallery` endpoint, which
+returns at most eight recent media items so the login slideshow remains visible
+even while the rest of the app is blocked.

@@ -25,6 +25,12 @@ The backend schedules expense emails daily at **09:00 and 17:00 Africa/Douala**.
 
 The last successful send time and each scheduled run are stored in MongoDB so a failed email does not advance the digest window and a scheduled slot is not sent twice by multiple backend instances.
 
+## Teacher timetable reminders
+
+Active teachers with valid email addresses receive a daily timetable at **07:00 Africa/Douala**, plus individual reminders **one hour** and **10 minutes** before each of their active class periods. Each message includes the period time, subject, class, cycle, and room when available. Only active timetable entries for the current calendar-based academic year (`YYYY-YYYY`) are included.
+
+Reminder runs are claimed in MongoDB with a unique key so multiple backend instances do not send the same reminder twice. Ensure the backend has `BREVO_API_KEY` configured and teachers have email addresses saved on their MANFESS accounts.
+
 ## Admin Email Center
 
 Administrators and super administrators can open **School Settings → Email Center** in the web or mobile app. They can send a branded email to one or more staff roles, selected staff members, or both. Recipients without a valid email are skipped; duplicate addresses are sent only once. Each recipient receives a separate message version, so other recipients' addresses are not exposed.

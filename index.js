@@ -26,6 +26,7 @@ import googleAuthRoutes, { googleAuthCallbackRouter } from "./routes/googleAuth.
 import emailRoutes from "./routes/email.js";
 import appAccessRoutes, { enforceAppAccess } from "./routes/appAccess.js";
 import { startExpenseDigestScheduler } from "./services/expenseDigestScheduler.js";
+import { startTeacherTimetableReminderScheduler } from "./services/teacherTimetableReminderScheduler.js";
 
 // ==================== INITIALIZATION ====================
 const app = express();
@@ -331,6 +332,7 @@ const startServer = async () => {
         // switching and data sync (see db/dbManager.js).
         await dbManager.init();
         const expenseDigestTask = startExpenseDigestScheduler();
+        const teacherTimetableReminderTask = startTeacherTimetableReminderScheduler();
 
         // Start server
         app.listen(PORT, '0.0.0.0', () => {
@@ -382,6 +384,7 @@ const startServer = async () => {
             // Stop the connectivity monitor
             dbManager.stopMonitor();
             expenseDigestTask.stop();
+            teacherTimetableReminderTask.stop();
 
             // Unpublish Bonjour
             bonjour.unpublishAll(() => {

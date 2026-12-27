@@ -90,6 +90,19 @@ router.get("/gallery", async (req, res) => {
     }
 });
 
+router.get("/login-gallery", async (req, res) => {
+    try {
+        const posts = await GalleryPost.find({}, "_id title caption url resourceType createdAt")
+            .sort({ createdAt: -1 })
+            .limit(8)
+            .lean();
+        res.json({ success: true, data: posts });
+    } catch (error) {
+        console.error("Error fetching MANFESS login gallery:", error);
+        res.status(500).json({ success: false, message: "Could not load the login gallery." });
+    }
+});
+
 router.post("/gallery", requireGalleryAdmin, async (req, res) => {
     const validationError = validatePost(req.body);
     if (validationError) {

@@ -108,7 +108,7 @@ router.get("/marks/dashboard-summary", async (req, res) => {
         const studentAverages = Array.from(studentTotals, ([id, total]) => ({
             id,
             avg: total.coefficientTotal ? total.weightedScore / total.coefficientTotal : 0,
-        }));
+        })).filter((student) => studentLookup.has(student.id));
 
         const averageByStudent = new Map(studentAverages.map((student) => [student.id, student.avg]));
         const rankedStudents = [...studentAverages].sort((first, second) => second.avg - first.avg);
@@ -141,17 +141,20 @@ router.get("/marks/dashboard-summary", async (req, res) => {
         const classTotals = new Map();
         for (const student of students) {
             const classId = String(student.classId);
+            const average = averageByStudent.get(String(student._id));
+            if (average === undefined) continue;
             const classTotal = classTotals.get(classId) || { total: 0, count: 0 };
-            classTotal.total += averageByStudent.get(String(student._id)) || 0;
+            classTotal.total += average;
             classTotal.count += 1;
             classTotals.set(classId, classTotal);
         }
-        const classAverages = classes.map((schoolClass) => {
+        const classAverages = classes.flatMap((schoolClass) => {
             const total = classTotals.get(String(schoolClass._id)) || { total: 0, count: 0 };
-            return {
+            return total.count ? [{
                 name: `${schoolClass.className.replace("Form ", "F")} ${schoolClass.department || ""}`.trim(),
                 avg: total.count ? Math.round((total.total / total.count) * 10) / 10 : 0,
-            };
+                studentsAssessed: total.count,
+            }] : [];
         });
 
         const subjectAverages = aggregate.subjects.flatMap((total) => {
@@ -179,6 +182,10 @@ router.get("/marks/dashboard-summary", async (req, res) => {
 
         const bestClass = [...classAverages].sort((first, second) => second.avg - first.avg)[0] || null;
         const bestSubject = [...subjectAverages].sort((first, second) => second.average - first.average)[0] || null;
+        const overallAverage = studentAverages.length
+            ? studentAverages.reduce((total, student) => total + student.avg, 0) / studentAverages.length
+            : 0;
+        const marksRecorded = aggregate.sequences.reduce((total, sequence) => total + sequence.markCount, 0);
         const passRate = studentAverages.length
             ? (studentAverages.filter((student) => student.avg >= 10).length / studentAverages.length) * 100
             : 0;
@@ -189,13 +196,16 @@ router.get("/marks/dashboard-summary", async (req, res) => {
         const lowestClass = [...classAverages].sort((first, second) => first.avg - second.avg)[0];
         if (lowestClass?.avg < 10) {
             aiInsight = `${lowestClass.name} shows a low average of ${lowestClass.avg}. Consider remedial classes for this class.`;
-        } else if (sequenceAverages.length > 1) {
-            const latest = sequenceAverages[sequenceAverages.length - 1].average;
-            const previous = sequenceAverages[sequenceAverages.length - 2].average;
-            if (latest !== null && previous !== null) {
-                aiInsight = latest < previous
-                    ? `There's a ${(previous - latest).toFixed(1)} point drop in the latest sequence. Schedule review sessions.`
-                    : `Overall performance is trending ${latest > previous ? "upward" : "stable"}. Keep up the good work!`;
+        } else {
+            const recordedSequences = sequenceAverages.filter((sequence) => sequence.average !== null);
+            if (recordedSequences.length > 1) {
+                const latest = recordedSequences[recordedSequences.length - 1].average;
+                const previous = recordedSequences[recordedSequences.length - 2].average;
+                if (latest !== null && previous !== null) {
+                    aiInsight = latest < previous
+                        ? `There's a ${(previous - latest).toFixed(1)} point drop in the latest sequence. Schedule review sessions.`
+                        : `Overall performance is trending ${latest > previous ? "upward" : "stable"}. Keep up the good work!`;
+                }
             }
         }
 
@@ -203,6 +213,9 @@ router.get("/marks/dashboard-summary", async (req, res) => {
             success: true,
             data: {
                 totalStudents: students.length,
+                studentsAssessed: studentAverages.length,
+                marksRecorded,
+                overallAverage: studentAverages.length ? Math.round(overallAverage * 10) / 10 : null,
                 totalTeachers,
                 totalClasses: classes.length,
                 totalFeesPaid,
@@ -210,8 +223,8 @@ router.get("/marks/dashboard-summary", async (req, res) => {
                 passRate,
                 classAvgs: classAverages,
                 bestClass,
-                subjectAvgs: subjectAverages.map(({ name, average }) => ({ name, avg: average })),
-                bestSubject: bestSubject ? { name: bestSubject.name, avg: bestSubject.average } : null,
+                subjectAvgs: subjectAverages.map(({ name, average, markCount }) => ({ name, avg: average, markCount })),
+                bestSubject: bestSubject ? { name: bestSubject.name, avg: bestSubject.average, markCount: bestSubject.markCount } : null,
                 top: topStudents,
                 trend: sequenceAverages,
                 aiInsight,
