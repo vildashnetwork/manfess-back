@@ -470,6 +470,11 @@ import { buildInclusiveSectionFilter, normalizeSchoolSection } from "../utils/sc
 import { getGalleryTokenSecret } from "../utils/galleryToken.js";
 const router = express.Router();
 const getSectionFilter = (req) => buildInclusiveSectionFilter(req, "section");
+const stripGoogleIdentityFields = (userData) => {
+  delete userData.email;
+  delete userData.googleSub;
+  return userData;
+};
 
 // ============================================
 // GET Teacher Timetable
@@ -487,7 +492,7 @@ router.get('/teacher/timetable', async (req, res) => {
     if (teacherId) {
       // Check if it's a valid ObjectId
       if (mongoose.Types.ObjectId.isValid(teacherId)) {
-        teacher = await User.findOne({ _id: teacherId, ...sectionMatch });
+        teacher = await User.findOne({ _id: teacherId, ...sectionMatch }).select("+email");
       } else {
         // Try to find by username or id string
         teacher = await User.findOne({
@@ -496,12 +501,12 @@ router.get('/teacher/timetable', async (req, res) => {
             { _id: teacherId }
           ],
           ...sectionMatch
-        });
+        }).select("+email");
       }
     } else if (username) {
-      teacher = await User.findOne({ username, ...sectionMatch });
+      teacher = await User.findOne({ username, ...sectionMatch }).select("+email");
     } else if (email) {
-      teacher = await User.findOne({ email, ...sectionMatch });
+      teacher = await User.findOne({ email, ...sectionMatch }).select("+email");
     } else {
       return res.status(400).json({
         success: false,
@@ -611,7 +616,7 @@ router.get('/teacher/weekly', async (req, res) => {
     let teacher;
     if (teacherId) {
       if (mongoose.Types.ObjectId.isValid(teacherId)) {
-        teacher = await User.findOne({ _id: teacherId, ...sectionMatch });
+        teacher = await User.findOne({ _id: teacherId, ...sectionMatch }).select("+email");
       } else {
         teacher = await User.findOne({
           $or: [
@@ -619,12 +624,12 @@ router.get('/teacher/weekly', async (req, res) => {
             { _id: teacherId }
           ],
           ...sectionMatch
-        });
+        }).select("+email");
       }
     } else if (username) {
-      teacher = await User.findOne({ username, ...sectionMatch });
+      teacher = await User.findOne({ username, ...sectionMatch }).select("+email");
     } else if (email) {
-      teacher = await User.findOne({ email, ...sectionMatch });
+      teacher = await User.findOne({ email, ...sectionMatch }).select("+email");
     } else {
       return res.status(400).json({
         success: false,
@@ -709,7 +714,7 @@ router.get('/teacher/schedule/:day', async (req, res) => {
     let teacher;
     if (teacherId) {
       if (mongoose.Types.ObjectId.isValid(teacherId)) {
-        teacher = await User.findOne({ _id: teacherId, ...sectionMatch });
+        teacher = await User.findOne({ _id: teacherId, ...sectionMatch }).select("+email");
       } else {
         teacher = await User.findOne({
           $or: [
@@ -717,12 +722,12 @@ router.get('/teacher/schedule/:day', async (req, res) => {
             { _id: teacherId }
           ],
           ...sectionMatch
-        });
+        }).select("+email");
       }
     } else if (username) {
-      teacher = await User.findOne({ username, ...sectionMatch });
+      teacher = await User.findOne({ username, ...sectionMatch }).select("+email");
     } else if (email) {
-      teacher = await User.findOne({ email, ...sectionMatch });
+      teacher = await User.findOne({ email, ...sectionMatch }).select("+email");
     } else {
       return res.status(400).json({
         success: false,
@@ -890,7 +895,7 @@ router.get("/users/academic-year/:year", async (req, res) => {
 // POST - Create a new user
 router.post("/users", async (req, res) => {
   try {
-    const userData = req.body;
+    const userData = stripGoogleIdentityFields({ ...req.body });
 
     userData.section = normalizeSchoolSection(userData.section || req.get('x-school-section') || 'englophone', 'englophone');
 
@@ -946,7 +951,7 @@ router.post("/users", async (req, res) => {
 router.put("/users/:id", async (req, res) => {
   try {
     const { id } = req.params;
-    const userData = req.body;
+    const userData = stripGoogleIdentityFields({ ...req.body });
 
     if (!userData.section) {
       userData.section = 'englophone';
@@ -1022,7 +1027,7 @@ router.put("/users/:id", async (req, res) => {
 router.patch("/users/:id", async (req, res) => {
   try {
     const { id } = req.params;
-    const userData = req.body;
+    const userData = stripGoogleIdentityFields({ ...req.body });
 
     if (!userData.section) {
       userData.section = 'englophone';
@@ -1151,7 +1156,7 @@ router.post("/login", async (req, res) => {
       });
     }
 
-    const user = await User.findOne({ username: username.trim() });
+    const user = await User.findOne({ username: username.trim() }).select("+email");
 
     if (!user) {
       return res.status(401).json({
@@ -1168,7 +1173,7 @@ router.post("/login", async (req, res) => {
         accessToken: jwt.sign(
           { sub: String(user._id) },
           galleryTokenSecret,
-          { expiresIn: "12h", audience: "manfess-gallery" }
+          { expiresIn: "12h", audience: ["manfess-app", "manfess-gallery"] }
         )
       } : {}),
       data: {
@@ -1177,6 +1182,7 @@ router.post("/login", async (req, res) => {
         username: user.username,
         phone: user.phone,
         role: user.role,
+        email: user.email || "",
         qualification: user.qualification,
         subjectIds: user.subjectIds,
         classIds: user.classIds,

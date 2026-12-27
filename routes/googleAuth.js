@@ -1,0 +1,233 @@
+import { createHash, randomBytes } from "node:crypto";
+import express from "express";
+import jwt from "jsonwebtoken";
+import User from "../models/User.js";
+import GoogleLinkState from "../models/GoogleLinkState.js";
+import { getGalleryTokenSecret } from "../utils/galleryToken.js";
+
+const apiRouter = express.Router();
+const callbackRouter = express.Router();
+const STAFF_ROLES = new Set(["admin", "super_admin", "teacher", "bursar"]);
+const GOOGLE_AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth";
+const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
+const GOOGLE_USER_INFO_URL = "https://openidconnect.googleapis.com/v1/userinfo";
+const APP_CALLBACK_URL = "manfess://google-email-linked";
+const DEFAULT_GOOGLE_REDIRECT_URI = "https://auth.manfess.vildashnetwork.com/auth/callback";
+const STATE_LIFETIME_MS = 10 * 60 * 1000;
+
+const hashState = (state) => createHash("sha256").update(state).digest("hex");
+const googleRedirectUri = () => process.env.GOOGLE_REDIRECT_URI || DEFAULT_GOOGLE_REDIRECT_URI;
+
+function finishMobileFlow(res, status, reason) {
+    const callback = new URL(APP_CALLBACK_URL);
+    callback.searchParams.set("status", status);
+    if (reason) callback.searchParams.set("reason", reason);
+    return res.redirect(302, callback.toString());
+}
+
+async function requireSignedInUser(req, res, next) {
+    const secret = getGalleryTokenSecret();
+    if (!secret) {
+        return res.status(503).json({
+            success: false,
+            message: "MANFESS account verification is not configured on the server."
+        });
+    }
+
+    const authorization = req.get("authorization") || "";
+    const token = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+    if (!token) {
+        return res.status(401).json({ success: false, message: "Sign in to MANFESS and try again." });
+    }
+
+    let identity;
+    try {
+        identity = jwt.verify(token, secret, {
+            audience: ["manfess-app", "manfess-gallery"]
+        });
+    } catch {
+        return res.status(401).json({ success: false, message: "Your MANFESS session has expired. Sign in again." });
+    }
+
+    const userId = typeof identity === "object" && identity !== null ? identity.sub : null;
+    if (typeof userId !== "string") {
+        return res.status(401).json({ success: false, message: "Your MANFESS session is invalid. Sign in again." });
+    }
+
+    try {
+        const user = await User.findById(userId).select("+email");
+        if (!user || user.isActive === false) {
+            return res.status(401).json({ success: false, message: "This MANFESS account is no longer active." });
+        }
+        req.signedInUser = user;
+        return next();
+    } catch (error) {
+        console.error("Could not verify MANFESS account session:", error);
+        return res.status(500).json({ success: false, message: "Could not check your MANFESS account." });
+    }
+}
+
+function publicUser(user) {
+    return {
+        id: String(user._id),
+        name: user.name,
+        username: user.username,
+        phone: user.phone,
+        role: user.role,
+        email: user.email || "",
+        qualification: user.qualification,
+        subjectIds: user.subjectIds,
+        classIds: user.classIds,
+        acedemicYear: user.acedemicYear
+    };
+}
+
+apiRouter.get("/auth/me", requireSignedInUser, (req, res) => {
+    res.json({ success: true, data: publicUser(req.signedInUser) });
+});
+
+apiRouter.post("/auth/google/link/start", requireSignedInUser, async (req, res) => {
+    const user = req.signedInUser;
+    if (!STAFF_ROLES.has(user.role)) {
+        return res.status(403).json({ success: false, message: "Google email linking is for MANFESS staff accounts." });
+    }
+    if (user.email) {
+        return res.status(409).json({ success: false, message: "A Google email is already linked to this MANFESS account." });
+    }
+    if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
+        return res.status(503).json({
+            success: false,
+            message: "Google account linking is not configured on the MANFESS server. Ask the administrator to add the Google OAuth client ID and secret."
+        });
+    }
+
+    try {
+        const state = randomBytes(32).toString("base64url");
+        const expiresAt = new Date(Date.now() + STATE_LIFETIME_MS);
+        await GoogleLinkState.create({
+            stateHash: hashState(state),
+            userId: user._id,
+            expiresAt
+        });
+
+        const authorizationUrl = new URL(GOOGLE_AUTHORIZE_URL);
+        authorizationUrl.search = new URLSearchParams({
+            client_id: process.env.GOOGLE_CLIENT_ID,
+            redirect_uri: googleRedirectUri(),
+            response_type: "code",
+            scope: "openid email profile",
+            state,
+            prompt: "select_account",
+            access_type: "online"
+        }).toString();
+
+        res.json({
+            success: true,
+            data: {
+                authorizationUrl: authorizationUrl.toString(),
+                username: user.username,
+                expiresAt: expiresAt.toISOString()
+            }
+        });
+    } catch (error) {
+        console.error("Could not start Google email linking:", error);
+        res.status(500).json({ success: false, message: "Could not start Google account linking. Please try again." });
+    }
+});
+
+callbackRouter.get("/callback", async (req, res) => {
+    const state = typeof req.query.state === "string" ? req.query.state : "";
+    if (!state) return finishMobileFlow(res, "error", "missing_state");
+
+    let linkState;
+    try {
+        linkState = await GoogleLinkState.findOneAndDelete({
+            stateHash: hashState(state),
+            expiresAt: { $gt: new Date() }
+        });
+    } catch (error) {
+        console.error("Could not validate Google account linking state:", error);
+        return finishMobileFlow(res, "error", "server_error");
+    }
+    if (!linkState) return finishMobileFlow(res, "error", "invalid_or_expired_state");
+
+    if (typeof req.query.error === "string") {
+        return finishMobileFlow(res, "cancelled", "google_sign_in_cancelled");
+    }
+
+    const code = typeof req.query.code === "string" ? req.query.code : "";
+    if (!code) return finishMobileFlow(res, "error", "missing_authorization_code");
+
+    if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
+        return finishMobileFlow(res, "error", "server_not_configured");
+    }
+
+    try {
+        const tokenResponse = await fetch(GOOGLE_TOKEN_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({
+                code,
+                client_id: process.env.GOOGLE_CLIENT_ID,
+                client_secret: process.env.GOOGLE_CLIENT_SECRET,
+                redirect_uri: googleRedirectUri(),
+                grant_type: "authorization_code"
+            }),
+            signal: AbortSignal.timeout(12000)
+        });
+        if (!tokenResponse.ok) {
+            console.error("Google OAuth code exchange failed with HTTP", tokenResponse.status);
+            return finishMobileFlow(res, "error", "google_code_exchange_failed");
+        }
+
+        const tokenData = await tokenResponse.json();
+        if (typeof tokenData.access_token !== "string") {
+            return finishMobileFlow(res, "error", "google_access_token_missing");
+        }
+
+        const profileResponse = await fetch(GOOGLE_USER_INFO_URL, {
+            headers: { Authorization: `Bearer ${tokenData.access_token}` },
+            signal: AbortSignal.timeout(12000)
+        });
+        if (!profileResponse.ok) {
+            console.error("Google account profile request failed with HTTP", profileResponse.status);
+            return finishMobileFlow(res, "error", "google_profile_failed");
+        }
+
+        const profile = await profileResponse.json();
+        const email = typeof profile.email === "string" ? profile.email.trim().toLowerCase() : "";
+        if (profile.email_verified !== true || !email || typeof profile.sub !== "string") {
+            return finishMobileFlow(res, "error", "google_email_not_verified");
+        }
+
+        const user = await User.findById(linkState.userId).select("+email +googleSub");
+        if (!user || user.isActive === false || !STAFF_ROLES.has(user.role)) {
+            return finishMobileFlow(res, "error", "manfess_account_unavailable");
+        }
+        if (user.email && user.email.toLowerCase() !== email) {
+            return finishMobileFlow(res, "error", "manfess_account_already_has_email");
+        }
+
+        const otherUser = await User.findOne({
+            _id: { $ne: user._id },
+            $or: [{ email }, { googleSub: profile.sub }]
+        }).select("_id");
+        if (otherUser) {
+            return finishMobileFlow(res, "error", "google_email_already_linked");
+        }
+
+        user.email = email;
+        user.googleSub = profile.sub;
+        await user.save();
+        return finishMobileFlow(res, "success");
+    } catch (error) {
+        if (error?.name === "MongoServerError" && error.code === 11000) {
+            return finishMobileFlow(res, "error", "google_email_already_linked");
+        }
+        console.error("Google email linking failed:", error);
+        return finishMobileFlow(res, "error", "google_link_failed");
+    }
+});
+
+export { callbackRouter as googleAuthCallbackRouter };
+export default apiRouter;

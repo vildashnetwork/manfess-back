@@ -16,6 +16,18 @@ const userschema = new mongoose.Schema({
         required: true,
         unique: true
     },
+    email: {
+        type: String,
+        trim: true,
+        lowercase: true,
+        select: false,
+        match: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, "Enter a valid email address"]
+    },
+    googleSub: {
+        type: String,
+        trim: true,
+        select: false
+    },
     role: {
         type: String,
         enum: ["teacher", "admin", "super_admin", "bursar"]
@@ -67,6 +79,8 @@ const userschema = new mongoose.Schema({
 userschema.plugin(syncTombstonePlugin);
 
 userschema.index({ section: 1 });
+userschema.index({ email: 1 }, { unique: true, partialFilterExpression: { email: { $type: "string" } } });
+userschema.index({ googleSub: 1 }, { unique: true, partialFilterExpression: { googleSub: { $type: "string" } } });
 
 const User = mongoose.model("User", userschema);
 

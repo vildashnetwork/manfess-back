@@ -22,6 +22,7 @@ import teacherSalaryRoutes from './routes/teacherSalary.js';
 import schoolSettings from "./routes/schoolSettings.js";
 import financeRoutes from "./routes/finance.js";
 import galleryRoutes from "./routes/gallery.js";
+import googleAuthRoutes, { googleAuthCallbackRouter } from "./routes/googleAuth.js";
 
 // ==================== INITIALIZATION ====================
 const app = express();
@@ -97,6 +98,7 @@ const allowedOrigins = new Set([
     "http://localhost:5173",
     "http://127.0.0.1:5173",
     "https://demoschool.vildashnetwork.com",
+    "https://manfess.vildashnetwork.com",
     "http://localhost:3000",
     "http://127.0.0.1:3000",
     ...configuredFrontendOrigins
@@ -178,6 +180,8 @@ app.get("/manifest.json", (req, res) => {
     });
 });
 
+app.use("/auth", googleAuthCallbackRouter);
+
 // Root endpoint
 app.get("/", (req, res) => {
     res.json({
@@ -245,6 +249,7 @@ app.use("/api", teacherAttendanceRoutes);
 app.use("/api", teacherSalaryRoutes);
 app.use("/api", financeRoutes);
 app.use("/api", galleryRoutes);
+app.use("/api", googleAuthRoutes);
 // 404 handler for undefined routes
 app.use((req, res) => {
     res.status(404).json({
