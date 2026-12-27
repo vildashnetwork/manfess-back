@@ -3,6 +3,7 @@ import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import GalleryPost from "../models/GalleryPost.js";
 import User from "../models/User.js";
+import { sendGalleryPostNotification } from "../services/emailNotifications.js";
 import { getGalleryTokenSecret } from "../utils/galleryToken.js";
 
 const router = express.Router();
@@ -105,7 +106,19 @@ router.post("/gallery", requireGalleryAdmin, async (req, res) => {
             resourceType: req.body.resourceType,
             uploadedBy: req.galleryAdmin.name
         });
-        res.status(201).json({ success: true, data: post, message: "Gallery post added." });
+        let emailNotificationWarning = "";
+        try {
+            const result = await sendGalleryPostNotification(post);
+            console.info(`Gallery update email accepted by Brevo for ${result.acceptedCount} staff member(s).`);
+        } catch (error) {
+            console.error("Gallery post was saved, but staff email updates failed:", error);
+            emailNotificationWarning = "The gallery post was saved, but staff update emails could not be sent. Check staff email addresses, BREVO_API_KEY, and the verified sender.";
+        }
+        res.status(201).json({
+            success: true,
+            data: { ...post.toObject(), ...(emailNotificationWarning ? { emailNotificationWarning } : {}) },
+            message: emailNotificationWarning || "Gallery post added."
+        });
     } catch (error) {
         console.error("Error adding MANFESS gallery post:", error);
         res.status(500).json({ success: false, message: "Could not save the gallery post." });

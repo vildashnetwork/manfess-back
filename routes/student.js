@@ -2,6 +2,7 @@ import express from "express";
 import mongoose from "mongoose";
 import Student from "../models/Students.js";
 import SchoolClass from "../models/SchoolClass.js";
+import { sendFeePaymentNotification } from "../services/emailNotifications.js";
 import { storeStudentPhoto } from "../services/cloudinaryStudentPhotos.js";
 import { buildInclusiveSectionFilter, normalizeSchoolSection } from "../utils/schoolSection.js";
 import {
@@ -757,14 +758,31 @@ router.post("/students/:id/pay-fees", async (req, res) => {
         student.registrationFeePaid = registrationPaid;
         student.feesPaid = tuitionPaid + registrationPaid;
         student.feesDue = Math.max(0, (tuitionFee - tuitionPaid) + (registrationFeeAmount - registrationPaid));
-        student.feePayments.push({
+        const paymentDate = new Date();
+        const recordedPayment = {
             feeType,
             amount: paymentAmount,
             installmentNumber: installment,
-            recordedBy: String(recordedBy),
-        });
+            paidAt: paymentDate,
+            recordedBy: String(recordedBy)
+        };
+        student.feePayments.push(recordedPayment);
 
         await student.save();
+
+        let emailNotificationWarning = "";
+        try {
+            const emailResult = await sendFeePaymentNotification({
+                student,
+                payment: recordedPayment,
+                className: schoolClass?.className,
+                remainingBalance: student.feesDue
+            });
+            console.info(`Fee payment email accepted by Brevo for ${emailResult.acceptedCount} admin/bursar recipient(s).`);
+        } catch (emailError) {
+            console.error("Fee payment was recorded, but admin/bursar email notification failed:", emailError);
+            emailNotificationWarning = "The payment was recorded, but the admin/bursar email could not be sent. Check staff email addresses, BREVO_API_KEY, and the verified sender.";
+        }
 
         res.status(200).json({
             success: true,
@@ -774,7 +792,9 @@ router.post("/students/:id/pay-fees", async (req, res) => {
                 paymentAmount: paymentAmount,
                 feeType,
                 installmentNumber: installment,
-                newBalance: student.feesDue
+                newBalance: student.feesDue,
+                paidAt: paymentDate,
+                ...(emailNotificationWarning ? { emailNotificationWarning } : {})
             }
         });
     } catch (error) {

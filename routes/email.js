@@ -1,23 +1,15 @@
 import express from "express";
 import mongoose from "mongoose";
-import User from "../models/User.js";
 import { sendBrandedEmail } from "../services/brevoEmail.js";
+import { findStaffEmailRecipients, STAFF_EMAIL_ROLES } from "../services/staffEmailRecipients.js";
 import { requireSchoolAdmin, requireSignedInUser } from "../utils/sessionAuth.js";
 
 const apiRouter = express.Router();
-const STAFF_ROLES = ["admin", "super_admin", "teacher", "bursar"];
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_RECIPIENTS = 1000;
 
 apiRouter.get("/auth/email/recipients", requireSignedInUser, requireSchoolAdmin, async (req, res) => {
     try {
-        const users = await User.find({
-            section: req.signedInUser.section,
-            role: { $in: STAFF_ROLES },
-            isActive: { $ne: false }
-        })
-            .select("_id name username role +email")
-            .sort({ name: 1 });
+        const { users } = await findStaffEmailRecipients({ section: req.signedInUser.section });
         return res.json({
             success: true,
             data: users.map((user) => ({
@@ -48,7 +40,7 @@ apiRouter.post("/auth/email/send", requireSignedInUser, requireSchoolAdmin, asyn
     if (typeof body !== "string" || !body.trim() || body.trim().length > 10000) {
         return res.status(400).json({ success: false, message: "Enter an email message of up to 10,000 characters." });
     }
-    if (!Array.isArray(roles) || roles.some((role) => !STAFF_ROLES.includes(role))) {
+    if (!Array.isArray(roles) || roles.some((role) => !STAFF_EMAIL_ROLES.includes(role))) {
         return res.status(400).json({ success: false, message: "Choose valid staff roles." });
     }
     if (!Array.isArray(userIds) || userIds.length > MAX_RECIPIENTS ||
@@ -61,25 +53,12 @@ apiRouter.post("/auth/email/send", requireSignedInUser, requireSchoolAdmin, asyn
         return res.status(400).json({ success: false, message: "Choose at least one staff role or individual recipient." });
     }
 
-    const recipientFilters = [];
-    if (roles.length) recipientFilters.push({ role: { $in: [...new Set(roles)] } });
-    if (uniqueUserIds.length) recipientFilters.push({ _id: { $in: uniqueUserIds } });
-
     try {
-        const users = await User.find({
+        const { recipients } = await findStaffEmailRecipients({
             section: req.signedInUser.section,
-            role: { $in: STAFF_ROLES },
-            isActive: { $ne: false },
-            $or: recipientFilters
-        }).select("_id name +email");
-        const recipientsByEmail = new Map();
-        for (const user of users) {
-            const email = String(user.email || "").trim().toLowerCase();
-            if (email && EMAIL_PATTERN.test(email) && !recipientsByEmail.has(email)) {
-                recipientsByEmail.set(email, { email, name: user.name });
-            }
-        }
-        const recipients = [...recipientsByEmail.values()];
+            roles,
+            userIds: uniqueUserIds
+        });
         if (!recipients.length) {
             return res.status(400).json({ success: false, message: "The selected staff do not have valid email addresses." });
         }

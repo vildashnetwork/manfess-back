@@ -2,13 +2,12 @@ import cron from "node-cron";
 import Expense from "../models/Expense.js";
 import ExpenseDigestRun from "../models/ExpenseDigestRun.js";
 import ExpenseDigestState from "../models/ExpenseDigestState.js";
-import User from "../models/User.js";
 import { sendBrandedEmail } from "./brevoEmail.js";
+import { findStaffEmailRecipients } from "./staffEmailRecipients.js";
 
 const TIME_ZONE = "Africa/Douala";
 const DIGEST_STATE_KEY = "bursar-expense-digest";
 const MAX_INCLUDED_EXPENSES = 50;
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const localTimeFormatter = new Intl.DateTimeFormat("en-GB", {
     timeZone: TIME_ZONE,
     year: "numeric",
@@ -125,20 +124,10 @@ async function sendExpenseDigest() {
     }
 
     try {
-        const bursars = await User.find({
-            role: "bursar",
+        const { recipients } = await findStaffEmailRecipients({
             section: "englophone",
-            isActive: { $ne: false },
-            email: { $type: "string" }
-        }).select("_id name +email");
-        const recipientsByEmail = new Map();
-        for (const bursar of bursars) {
-            const email = String(bursar.email || "").trim().toLowerCase();
-            if (EMAIL_PATTERN.test(email) && !recipientsByEmail.has(email)) {
-                recipientsByEmail.set(email, { email, name: bursar.name });
-            }
-        }
-        const recipients = [...recipientsByEmail.values()];
+            roles: ["bursar"]
+        });
         if (!recipients.length) {
             throw new Error("No bursar accounts with email addresses are available for the expense digest.");
         }

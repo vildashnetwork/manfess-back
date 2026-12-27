@@ -30,3 +30,9 @@ The last successful send time and each scheduled run are stored in MongoDB so a 
 Administrators and super administrators can open **School Settings → Email Center** in the web or mobile app. They can send a branded email to one or more staff roles, selected staff members, or both. Recipients without a valid email are skipped; duplicate addresses are sent only once. Each recipient receives a separate message version, so other recipients' addresses are not exposed.
 
 Only staff roles are supported (`teacher`, `bursar`, `admin`, and `super_admin`). Parent email addresses are not collected by the current MANFESS account model.
+
+## Gallery and fee notifications
+
+When an administrator publishes a new gallery post, active staff with valid email addresses receive a branded update. Photos are shown in the email using an optimized Cloudinary image. Videos use a thumbnail with a link to play the video, since most email apps do not support embedded video playback. Gallery edits and removals do not send new-post notifications.
+
+After a fee payment is successfully recorded, active admins, super admins, and bursars in the school's section receive an immediate email with the student, payment amount/type, date, and remaining balance. If Brevo is unavailable or not configured, the payment/gallery post is still saved; the app reports that the email update could not be sent and the backend logs the cause.
