@@ -463,6 +463,7 @@
 
 import express from "express";
 import mongoose from "mongoose";
+import jwt from "jsonwebtoken";
 import User from "../models/User.js";
 import Timetable from '../models/Timetable.js';
 import { buildInclusiveSectionFilter, normalizeSchoolSection } from "../utils/schoolSection.js";
@@ -1161,6 +1162,13 @@ router.post("/login", async (req, res) => {
     res.status(200).json({
       success: true,
       message: "Login successful",
+      ...(process.env.JWT_SECRET ? {
+        accessToken: jwt.sign(
+          { sub: String(user._id) },
+          process.env.JWT_SECRET,
+          { expiresIn: "12h", audience: "manfess-gallery" }
+        )
+      } : {}),
       data: {
         id: user._id,
         name: user.name,

@@ -18,7 +18,7 @@ const userschema = new mongoose.Schema({
     },
     role: {
         type: String,
-        enum: ["teacher", "admin", "bursar"]
+        enum: ["teacher", "admin", "super_admin", "bursar"]
     },
     isActive: {
         type: Boolean,

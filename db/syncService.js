@@ -13,6 +13,7 @@ import Subject from "../models/Subject.js";
 import TeacherAttendance from "../models/TeacherAttendance.js";
 import TeacherSalary from "../models/TeacherSalary.js";
 import Expense from "../models/Expense.js";
+import GalleryPost from "../models/GalleryPost.js";
 import Timetable from "../models/Timetable.js";
 import User from "../models/User.js";
 // NOTE: TOMBSTONE_COLLECTION import removed — deletion propagation is disabled
@@ -24,7 +25,7 @@ const BATCH_SIZE = 500;  // documents per bulk write
 
 // All collections that participate in the sync
 export const SYNC_MODELS = [
-    Mark, SchoolClass, Student, StudentAttendance, Subject, TeacherAttendance, TeacherSalary, Expense, Timetable, User
+    Mark, SchoolClass, Student, StudentAttendance, Subject, TeacherAttendance, TeacherSalary, Expense, GalleryPost, Timetable, User
 ].map((model) => ({ name: model.modelName, collection: model.collection.name }));
 
 const getTime = (value) => (value ? new Date(value).getTime() : 0);
