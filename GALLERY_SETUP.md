@@ -44,8 +44,13 @@ exact redirect URI. Its JavaScript origin is not used by the native mobile flow.
 
 The app opens Google in a browser and sends its current callback URL with the
 link request. This supports Expo Go's development URL as well as the `manfess://`
-scheme in installed builds. Only verified Google email addresses are stored,
-and an address already linked to another MANFESS user is rejected.
+scheme in installed builds. The Google-link flow stores only verified Google
+email addresses and rejects an address already linked to another MANFESS user.
+
+Administrators can also view, change, or clear staff email addresses in School
+Settings → User Management. Directly changing an address clears its previous
+Google identity link; an email entered by an administrator is not Google
+verified. These management endpoints require an administrator session token.
 
 The app currently identifies MANFESS users by username only. Google confirms
 the email address, but cannot prove the user owns the MANFESS username entered

@@ -1,8 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
 import express from "express";
 import jwt from "jsonwebtoken";
+import mongoose from "mongoose";
 import User from "../models/User.js";
 import GoogleLinkState from "../models/GoogleLinkState.js";
+import { normalizeSchoolSection } from "../utils/schoolSection.js";
 import { getGalleryTokenSecret } from "../utils/galleryToken.js";
 
 const apiRouter = express.Router();
@@ -14,6 +16,7 @@ const GOOGLE_USER_INFO_URL = "https://openidconnect.googleapis.com/v1/userinfo";
 const APP_CALLBACK_URL = "manfess://google-email-linked";
 const DEFAULT_GOOGLE_REDIRECT_URI = "https://auth.manfess.vildashnetwork.com/auth/callback";
 const STATE_LIFETIME_MS = 10 * 60 * 1000;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const hashState = (state) => createHash("sha256").update(state).digest("hex");
 const googleRedirectUri = () => process.env.GOOGLE_REDIRECT_URI || DEFAULT_GOOGLE_REDIRECT_URI;
@@ -87,6 +90,13 @@ async function requireSignedInUser(req, res, next) {
     }
 }
 
+function requireSchoolAdmin(req, res, next) {
+    if (!["admin", "super_admin"].includes(req.signedInUser.role)) {
+        return res.status(403).json({ success: false, message: "Only school administrators can manage staff emails." });
+    }
+    return next();
+}
+
 function publicUser(user) {
     return {
         id: String(user._id),
@@ -104,6 +114,86 @@ function publicUser(user) {
 
 apiRouter.get("/auth/me", requireSignedInUser, (req, res) => {
     res.json({ success: true, data: publicUser(req.signedInUser) });
+});
+
+apiRouter.get("/auth/staff-emails", requireSignedInUser, requireSchoolAdmin, async (req, res) => {
+    try {
+        const section = normalizeSchoolSection(req.query.section || "englophone", "englophone");
+        const users = await User.find({
+            section,
+            role: { $in: [...STAFF_ROLES] }
+        })
+            .select("_id name username role +email")
+            .sort({ name: 1 });
+
+        return res.json({
+            success: true,
+            data: users.map((user) => ({
+                id: String(user._id),
+                name: user.name,
+                username: user.username,
+                role: user.role,
+                email: user.email || ""
+            }))
+        });
+    } catch (error) {
+        console.error("Could not load staff email settings:", error);
+        return res.status(500).json({ success: false, message: "Could not load staff email settings." });
+    }
+});
+
+apiRouter.patch("/auth/users/:id/email", requireSignedInUser, requireSchoolAdmin, async (req, res) => {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        return res.status(400).json({ success: false, message: "Invalid user ID." });
+    }
+    if (typeof req.body?.email !== "string") {
+        return res.status(400).json({ success: false, message: "Provide an email address or an empty value to clear it." });
+    }
+
+    const email = req.body.email.trim().toLowerCase();
+    if (email && (email.length > 254 || !EMAIL_PATTERN.test(email))) {
+        return res.status(400).json({ success: false, message: "Enter a valid email address." });
+    }
+
+    try {
+        const user = await User.findById(req.params.id).select("+email +googleSub");
+        if (!user || !STAFF_ROLES.has(user.role)) {
+            return res.status(404).json({ success: false, message: "Staff account not found." });
+        }
+
+        if (email && email !== user.email) {
+            const existingUser = await User.findOne({
+                _id: { $ne: user._id },
+                email
+            }).select("_id");
+            if (existingUser) {
+                return res.status(409).json({ success: false, message: "That email address is already assigned to another account." });
+            }
+
+            user.email = email;
+            user.googleSub = undefined;
+        } else if (!email && (user.email || user.googleSub)) {
+            user.email = undefined;
+            user.googleSub = undefined;
+        }
+
+        await user.save();
+        return res.json({
+            success: true,
+            data: {
+                id: String(user._id),
+                email: user.email || "",
+                googleLinked: Boolean(user.googleSub)
+            },
+            message: "Staff email updated."
+        });
+    } catch (error) {
+        if (error?.name === "MongoServerError" && error.code === 11000) {
+            return res.status(409).json({ success: false, message: "That email address is already assigned to another account." });
+        }
+        console.error("Could not update staff email:", error);
+        return res.status(500).json({ success: false, message: "Could not update staff email." });
+    }
 });
 
 apiRouter.post("/auth/google/link/start", requireSignedInUser, async (req, res) => {
