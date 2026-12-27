@@ -23,6 +23,8 @@ import schoolSettings from "./routes/schoolSettings.js";
 import financeRoutes from "./routes/finance.js";
 import galleryRoutes from "./routes/gallery.js";
 import googleAuthRoutes, { googleAuthCallbackRouter } from "./routes/googleAuth.js";
+import emailRoutes from "./routes/email.js";
+import { startExpenseDigestScheduler } from "./services/expenseDigestScheduler.js";
 
 // ==================== INITIALIZATION ====================
 const app = express();
@@ -250,6 +252,7 @@ app.use("/api", teacherSalaryRoutes);
 app.use("/api", financeRoutes);
 app.use("/api", galleryRoutes);
 app.use("/api", googleAuthRoutes);
+app.use("/api", emailRoutes);
 // 404 handler for undefined routes
 app.use((req, res) => {
     res.status(404).json({
@@ -323,6 +326,7 @@ const startServer = async () => {
         // Connect to database: online MongoDB <-> local MongoDB with automatic
         // switching and data sync (see db/dbManager.js).
         await dbManager.init();
+        const expenseDigestTask = startExpenseDigestScheduler();
 
         // Start server
         app.listen(PORT, '0.0.0.0', () => {
@@ -373,6 +377,7 @@ const startServer = async () => {
 
             // Stop the connectivity monitor
             dbManager.stopMonitor();
+            expenseDigestTask.stop();
 
             // Unpublish Bonjour
             bonjour.unpublishAll(() => {
