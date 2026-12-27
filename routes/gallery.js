@@ -3,13 +3,14 @@ import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import GalleryPost from "../models/GalleryPost.js";
 import User from "../models/User.js";
+import { getGalleryTokenSecret } from "../utils/galleryToken.js";
 
 const router = express.Router();
 const CATEGORIES = ["Campus life", "Classroom", "Events", "Achievements", "Sports", "Community"];
 const CLOUDINARY_CLOUD_NAME = process.env.CLOUDINARY_CLOUD_NAME || "dbq5gkepx";
 
 async function requireGalleryAdmin(req, res, next) {
-    const secret = process.env.JWT_SECRET;
+    const secret = getGalleryTokenSecret();
     if (!secret) {
         return res.status(503).json({
             success: false,

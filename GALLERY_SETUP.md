@@ -5,10 +5,11 @@ editing, and removing posts requires a signed administrator token.
 
 ## Server configuration
 
-Set `JWT_SECRET` in the backend's deployment environment to a long, randomly
-generated secret. Keep it private and do not add it to the web app's `VITE_*`
-variables. Sign out and back in after setting it so administrators receive a
-gallery access token.
+For best practice, set `JWT_SECRET` in the backend's deployment environment to
+a long, randomly generated secret. Keep it private and do not add it to the web
+app's `VITE_*` variables. If it is not set, gallery tokens use the backend's
+private MongoDB connection string as a signing secret. Sign out and back in
+after deploying so administrators receive a gallery access token.
 
 `CLOUDINARY_CLOUD_NAME` defaults to `dbq5gkepx`, matching the current web
 upload configuration. If the Cloudinary account changes, set the same cloud

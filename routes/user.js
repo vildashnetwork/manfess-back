@@ -467,6 +467,7 @@ import jwt from "jsonwebtoken";
 import User from "../models/User.js";
 import Timetable from '../models/Timetable.js';
 import { buildInclusiveSectionFilter, normalizeSchoolSection } from "../utils/schoolSection.js";
+import { getGalleryTokenSecret } from "../utils/galleryToken.js";
 const router = express.Router();
 const getSectionFilter = (req) => buildInclusiveSectionFilter(req, "section");
 
@@ -1159,13 +1160,14 @@ router.post("/login", async (req, res) => {
       });
     }
 
+    const galleryTokenSecret = getGalleryTokenSecret();
     res.status(200).json({
       success: true,
       message: "Login successful",
-      ...(process.env.JWT_SECRET ? {
+      ...(galleryTokenSecret ? {
         accessToken: jwt.sign(
           { sub: String(user._id) },
-          process.env.JWT_SECRET,
+          galleryTokenSecret,
           { expiresIn: "12h", audience: "manfess-gallery" }
         )
       } : {}),
