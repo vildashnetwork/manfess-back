@@ -27,6 +27,7 @@ import emailRoutes from "./routes/email.js";
 import appAccessRoutes, { enforceAppAccess } from "./routes/appAccess.js";
 import { startExpenseDigestScheduler } from "./services/expenseDigestScheduler.js";
 import { startTeacherTimetableReminderScheduler } from "./services/teacherTimetableReminderScheduler.js";
+import { startRenderKeepAlive } from "./services/renderKeepAlive.js";
 
 // ==================== INITIALIZATION ====================
 const app = express();
@@ -333,6 +334,7 @@ const startServer = async () => {
         await dbManager.init();
         const expenseDigestTask = startExpenseDigestScheduler();
         const teacherTimetableReminderTask = startTeacherTimetableReminderScheduler();
+        const renderKeepAliveTask = startRenderKeepAlive();
 
         // Start server
         app.listen(PORT, '0.0.0.0', () => {
@@ -385,6 +387,7 @@ const startServer = async () => {
             dbManager.stopMonitor();
             expenseDigestTask.stop();
             teacherTimetableReminderTask.stop();
+            renderKeepAliveTask.stop();
 
             // Unpublish Bonjour
             bonjour.unpublishAll(() => {
